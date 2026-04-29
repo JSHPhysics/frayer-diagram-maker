@@ -1,0 +1,978 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="apple-mobile-web-app-title" content="Frayer">
+<title>Frayer Diagram Maker</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible:wght@400;700&display=swap" rel="stylesheet">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+<style>
+  :root {
+    --bg: #f4f5f7;
+    --paper: #ffffff;
+    --ink: #1a1a1a;
+    --ink-soft: #4a4a4a;
+    --line: #d4d6da;
+    --line-soft: #e6e8eb;
+    --accent: #2563eb;
+    --accent-soft: #eff4ff;
+    --danger: #b91c1c;
+    --shadow: 0 1px 2px rgba(0,0,0,0.04), 0 4px 16px rgba(0,0,0,0.06);
+    --radius: 6px;
+    --font-ui: 'Atkinson Hyperlegible', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  }
+
+  * { box-sizing: border-box; }
+  html, body { height: 100%; }
+  body {
+    margin: 0;
+    font-family: var(--font-ui);
+    background: var(--bg);
+    color: var(--ink);
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+    -webkit-text-size-adjust: 100%;
+  }
+
+  /* ===== Header ===== */
+  header {
+    padding: 10px 20px;
+    background: #fff;
+    border-bottom: 1px solid var(--line);
+    display: flex;
+    align-items: baseline;
+    gap: 14px;
+    flex-shrink: 0;
+  }
+  header h1 {
+    margin: 0;
+    font-size: 17px;
+    font-weight: 700;
+    letter-spacing: -0.01em;
+  }
+  header .attribution {
+    font-size: 12px;
+    color: var(--ink-soft);
+  }
+
+  /* ===== Toolbar ===== */
+  .toolbar {
+    padding: 8px 16px;
+    background: #fff;
+    border-bottom: 1px solid var(--line);
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+    flex-shrink: 0;
+  }
+  .toolbar .group {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+  .toolbar .divider {
+    width: 1px;
+    height: 28px;
+    background: var(--line);
+    margin: 0 4px;
+  }
+  .toolbar .spacer { flex: 1; min-width: 0; }
+
+  /* All interactive controls share these touch defaults */
+  .btn, .seg button, .color-btn, .size-btn, select.btn {
+    touch-action: manipulation;          /* removes 300ms tap delay + double-tap zoom */
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  /* Segmented control (Type/Draw, Pen/Eraser) */
+  .seg {
+    display: inline-flex;
+    background: #f4f5f7;
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+    padding: 3px;
+  }
+  .seg button {
+    border: none;
+    background: transparent;
+    padding: 8px 16px;
+    min-height: 36px;
+    font-family: inherit;
+    font-size: 14px;
+    color: var(--ink-soft);
+    cursor: pointer;
+    border-radius: 4px;
+    transition: background .15s, color .15s;
+  }
+  .seg button.active {
+    background: #fff;
+    color: var(--ink);
+    box-shadow: 0 1px 2px rgba(0,0,0,0.06);
+  }
+
+  /* Standard buttons */
+  .btn {
+    border: 1px solid var(--line);
+    background: #fff;
+    padding: 0 14px;
+    min-height: 40px;
+    font-family: inherit;
+    font-size: 14px;
+    color: var(--ink);
+    cursor: pointer;
+    border-radius: var(--radius);
+    transition: background .15s, border-color .15s, color .15s;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+  }
+  .btn:active { background: #e8eaed; }
+  .btn.primary {
+    background: var(--accent);
+    border-color: var(--accent);
+    color: #fff;
+  }
+  .btn.danger { color: var(--danger); }
+  .btn svg { width: 14px; height: 14px; }
+
+  select.btn {
+    appearance: none;
+    padding-right: 30px;
+    background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='10' height='10' viewBox='0 0 10 10'><path d='M2 4l3 3 3-3' stroke='%234a4a4a' stroke-width='1.4' fill='none' stroke-linecap='round' stroke-linejoin='round'/></svg>");
+    background-repeat: no-repeat;
+    background-position: right 10px center;
+  }
+
+  /* Colour buttons — visible swatch is small but the tap target is 40×40 */
+  .color-btn {
+    width: 40px;
+    height: 40px;
+    border: none;
+    background: transparent;
+    cursor: pointer;
+    padding: 0;
+    border-radius: var(--radius);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    position: relative;
+  }
+  .color-btn::before {
+    content: '';
+    width: 22px;
+    height: 22px;
+    border-radius: 50%;
+    background: var(--swatch);
+    border: 2px solid #fff;
+    box-shadow: 0 0 0 1px var(--line);
+    transition: box-shadow .12s, transform .12s;
+  }
+  .color-btn.active::before {
+    box-shadow: 0 0 0 2px var(--ink);
+  }
+
+  /* Size buttons — 40×40 hit area, small dot inside */
+  .size-btn {
+    width: 40px;
+    height: 40px;
+    border: 1px solid var(--line);
+    background: #fff;
+    border-radius: var(--radius);
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    padding: 0;
+  }
+  .size-btn.active {
+    background: var(--accent-soft);
+    border-color: var(--accent);
+  }
+  .size-btn .dot { background: var(--ink); border-radius: 50%; }
+  .size-btn[data-size="1.5"] .dot { width: 5px; height: 5px; }
+  .size-btn[data-size="3"] .dot { width: 9px; height: 9px; }
+  .size-btn[data-size="6"] .dot { width: 14px; height: 14px; }
+
+  .label-text {
+    font-size: 13px;
+    color: var(--ink-soft);
+    margin-right: 2px;
+  }
+
+  /* Active toggle state for buttons that act as on/off switches */
+  .btn.toggle-on {
+    background: var(--accent-soft);
+    border-color: var(--accent);
+    color: var(--accent);
+  }
+
+  /* Hover styles only on devices that actually have hover (mouse/trackpad).
+     Without this guard, iOS leaves :hover styles "stuck" after a tap. */
+  @media (hover: hover) and (pointer: fine) {
+    .seg button:hover { color: var(--ink); }
+    .btn:hover { background: #f4f5f7; }
+    .btn.primary:hover { background: #1d4ed8; }
+    .btn.danger:hover { background: #fef2f2; }
+    .btn.toggle-on:hover { background: #e0eaff; }
+    .color-btn:hover::before { transform: scale(1.1); }
+    .size-btn:hover { background: #f4f5f7; }
+  }
+
+  /* On narrow viewports (iPad portrait, iPad mini, split-screen) put the pen
+     tools on their own row so the main toolbar stays predictable. */
+  @media (max-width: 1100px) {
+    body.draw-mode .pen-tools {
+      flex-basis: 100%;
+      order: 99;
+      margin-top: 4px;
+      padding-top: 8px;
+      border-top: 1px solid var(--line-soft);
+    }
+    body.draw-mode .pen-tools .divider:first-child { display: none; }
+  }
+
+  /* ===== Main / Diagram ===== */
+  main {
+    flex: 1;
+    overflow: auto;
+    padding: 20px;
+    display: flex;
+    align-items: flex-start;
+    justify-content: center;
+    overscroll-behavior: contain;        /* prevents iOS rubber-band */
+    -webkit-overflow-scrolling: touch;
+  }
+
+  .diagram-wrapper {
+    width: 100%;
+    max-width: 1200px;
+    aspect-ratio: 1.4142 / 1;
+    position: relative;
+  }
+
+  .diagram {
+    position: absolute;
+    inset: 0;
+    background: var(--paper);
+    border: 1px solid var(--line);
+    border-radius: 4px;
+    box-shadow: var(--shadow);
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    grid-template-rows: 1fr 1fr;
+    overflow: hidden;
+  }
+
+  .quadrant {
+    padding: 18px 20px;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    min-width: 0;
+    min-height: 0;
+    position: relative;
+  }
+  .quadrant[data-q="tl"] { border-right: 1px solid var(--line); border-bottom: 1px solid var(--line); }
+  .quadrant[data-q="tr"] { border-bottom: 1px solid var(--line); }
+  .quadrant[data-q="bl"] { border-right: 1px solid var(--line); }
+
+  .label {
+    font-weight: 700;
+    font-size: 15px;
+    color: var(--ink);
+    outline: none;
+    line-height: 1.3;
+  }
+  .label:focus { background: var(--accent-soft); border-radius: 3px; }
+  .quadrant[data-q="tr"] .label,
+  .quadrant[data-q="br"] .label { text-align: right; }
+
+  .content {
+    flex: 1;
+    font-size: 14px;
+    line-height: 1.5;
+    color: var(--ink);
+    outline: none;
+    overflow: auto;
+    white-space: pre-wrap;
+    min-height: 0;
+    -webkit-overflow-scrolling: touch;
+  }
+  .content:focus { background: var(--accent-soft); border-radius: 3px; }
+  .content:empty:not(:focus)::before,
+  .label:empty:not(:focus)::before {
+    content: attr(data-placeholder);
+    color: #b8babd;
+    font-style: italic;
+  }
+  .label:empty:not(:focus)::before { font-weight: 400; }
+
+  /* Centre shape */
+  .center {
+    position: absolute;
+    left: 50%;
+    top: 50%;
+    transform: translate(-50%, -50%);
+    width: 32%;
+    min-height: 18%;
+    background: var(--paper);
+    border: 1.5px solid var(--ink);
+    border-radius: 16px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 14px 20px;
+    z-index: 2;
+  }
+  .center > div {
+    text-align: center;
+    font-size: 18px;
+    font-weight: 700;
+    line-height: 1.25;
+    outline: none;
+    width: 100%;
+    min-height: 1.25em;
+  }
+  .center > div:focus { background: var(--accent-soft); border-radius: 6px; }
+  .center > div:empty:not(:focus)::before {
+    content: attr(data-placeholder);
+    color: #b8babd;
+    font-style: italic;
+    font-weight: 400;
+  }
+
+  /* Drawing canvas overlay */
+  .draw-layer {
+    position: absolute;
+    inset: 0;
+    z-index: 5;
+    pointer-events: none;
+    touch-action: none;                  /* drawing must own the gestures */
+    -webkit-touch-callout: none;         /* no iOS long-press menu */
+    -webkit-user-select: none;
+    user-select: none;
+  }
+  body.draw-mode .draw-layer { pointer-events: auto; cursor: crosshair; }
+  body.draw-mode .label,
+  body.draw-mode .content,
+  body.draw-mode .center > div {
+    pointer-events: none;
+    -webkit-user-select: none;
+    user-select: none;
+  }
+  body.draw-mode.eraser .draw-layer { cursor: cell; }
+
+  body:not(.draw-mode) .pen-tools { display: none; }
+
+  /* Toggleable handwriting guidelines, percentage-based so they scale. */
+  body.show-guides .content {
+    background-image: linear-gradient(
+      to bottom,
+      transparent 0,
+      transparent calc(100% - 1px),
+      var(--line) calc(100% - 1px)
+    );
+    background-size: 100% 10%;
+    background-repeat: repeat;
+  }
+
+  /* Toast */
+  .toast {
+    position: fixed;
+    bottom: 24px;
+    left: 50%;
+    transform: translateX(-50%) translateY(20px);
+    background: var(--ink);
+    color: #fff;
+    padding: 10px 18px;
+    border-radius: var(--radius);
+    font-size: 13px;
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity .2s, transform .2s;
+    z-index: 100;
+  }
+  .toast.show {
+    opacity: 1;
+    transform: translateX(-50%) translateY(0);
+  }
+
+  /* Modal */
+  .modal-backdrop {
+    position: fixed;
+    inset: 0;
+    background: rgba(0,0,0,0.4);
+    display: none;
+    align-items: center;
+    justify-content: center;
+    z-index: 200;
+    padding: 20px;
+  }
+  .modal-backdrop.show { display: flex; }
+  .modal {
+    background: #fff;
+    border-radius: 8px;
+    padding: 24px;
+    max-width: 380px;
+    width: 100%;
+    box-shadow: 0 10px 40px rgba(0,0,0,0.2);
+  }
+  .modal h2 { margin: 0 0 8px; font-size: 17px; }
+  .modal p { margin: 0 0 20px; font-size: 14px; color: var(--ink-soft); }
+  .modal .actions { display: flex; gap: 8px; justify-content: flex-end; }
+
+  @media (max-width: 720px) {
+    main { padding: 12px; }
+    header { padding: 8px 12px; }
+  }
+
+  body.exporting [contenteditable]:focus { background: transparent !important; }
+</style>
+</head>
+<body>
+
+<header>
+  <h1>Frayer Diagram Maker</h1>
+  <span class="attribution">by Joshua Stafford-Haworth</span>
+</header>
+
+<div class="toolbar">
+  <div class="group">
+    <div class="seg" id="modeSeg">
+      <button class="active" data-mode="type">Type</button>
+      <button data-mode="draw">Draw</button>
+    </div>
+  </div>
+
+  <div class="group pen-tools">
+    <div class="divider"></div>
+    <div class="seg" id="toolSeg">
+      <button class="active" data-tool="pen">Pen</button>
+      <button data-tool="eraser">Eraser</button>
+    </div>
+    <div class="group" id="colorGroup">
+      <button class="color-btn active" style="--swatch:#1a1a1a" data-color="#1a1a1a" aria-label="Black"></button>
+      <button class="color-btn" style="--swatch:#2563eb" data-color="#2563eb" aria-label="Blue"></button>
+      <button class="color-btn" style="--swatch:#dc2626" data-color="#dc2626" aria-label="Red"></button>
+      <button class="color-btn" style="--swatch:#16a34a" data-color="#16a34a" aria-label="Green"></button>
+    </div>
+    <div class="group" id="sizeGroup">
+      <button class="size-btn" data-size="1.5" aria-label="Thin"><span class="dot"></span></button>
+      <button class="size-btn active" data-size="3" aria-label="Medium"><span class="dot"></span></button>
+      <button class="size-btn" data-size="6" aria-label="Thick"><span class="dot"></span></button>
+    </div>
+    <button class="btn" id="penOnlyBtn" title="Ignore finger touches — for Apple Pencil / stylus use">Pen only</button>
+    <button class="btn" id="undoBtn" title="Undo last stroke">Undo</button>
+    <button class="btn danger" id="clearInkBtn" title="Clear all ink">Clear ink</button>
+  </div>
+
+  <div class="spacer"></div>
+
+  <div class="group">
+    <button class="btn" id="guidesBtn" title="Toggle handwriting guidelines">Guidelines</button>
+  </div>
+  <div class="divider"></div>
+  <div class="group">
+    <span class="label-text">Paper</span>
+    <select class="btn" id="paperSize">
+      <option value="A3">A3</option>
+      <option value="A4" selected>A4</option>
+      <option value="A5">A5</option>
+    </select>
+  </div>
+  <div class="divider"></div>
+  <div class="group">
+    <button class="btn" id="copyBtn" title="Copy to clipboard for OneNote">Copy image</button>
+    <button class="btn primary" id="pdfBtn">Download PDF</button>
+  </div>
+  <div class="divider"></div>
+  <button class="btn danger" id="resetBtn">Reset</button>
+</div>
+
+<main>
+  <div class="diagram-wrapper">
+    <div class="diagram" id="diagram">
+      <div class="quadrant" data-q="tl">
+        <div class="label" contenteditable="true" data-placeholder="Definition:">Definition:</div>
+        <div class="content" contenteditable="true" data-placeholder="Type a definition or leave blank for students…"></div>
+      </div>
+      <div class="quadrant" data-q="tr">
+        <div class="label" contenteditable="true" data-placeholder="Characteristics:">Characteristics:</div>
+        <div class="content" contenteditable="true" data-placeholder="Key features, properties…"></div>
+      </div>
+      <div class="quadrant" data-q="bl">
+        <div class="label" contenteditable="true" data-placeholder="Examples:">Examples:</div>
+        <div class="content" contenteditable="true" data-placeholder="Concrete examples…"></div>
+      </div>
+      <div class="quadrant" data-q="br">
+        <div class="label" contenteditable="true" data-placeholder="Non-examples:">Non-examples:</div>
+        <div class="content" contenteditable="true" data-placeholder="Things this is NOT…"></div>
+      </div>
+      <div class="center">
+        <!-- Empty by default; placeholder shown via CSS. Tap and type. -->
+        <div contenteditable="true" data-placeholder="Term or concept"></div>
+      </div>
+      <canvas class="draw-layer" id="drawLayer"></canvas>
+    </div>
+  </div>
+</main>
+
+<div class="toast" id="toast"></div>
+
+<!-- Generic modal — title/body/confirm label set by showModal() at runtime -->
+<div class="modal-backdrop" id="modal">
+  <div class="modal">
+    <h2 id="modalTitle"></h2>
+    <p id="modalBody"></p>
+    <div class="actions">
+      <button class="btn" id="modalCancel">Cancel</button>
+      <button class="btn" id="modalConfirm"></button>
+    </div>
+  </div>
+</div>
+
+<script>
+(function() {
+  'use strict';
+
+  // ===== State =====
+  const state = {
+    mode: 'type',              // 'type' | 'draw'
+    tool: 'pen',               // 'pen' | 'eraser'
+    color: '#1a1a1a',
+    size: 3,
+    penOnly: false,            // if true, ignore finger touches on canvas (palm rejection)
+    isDrawing: false,
+    activePointerId: null,     // which pointer owns the current stroke
+    activePointerType: null,   // 'pen' | 'touch' | 'mouse'
+    lastX: 0,
+    lastY: 0,
+    history: [],               // PNG dataURLs of pre-stroke snapshots (downscaled)
+    maxHistory: 25,
+  };
+
+  const DEFAULT_LABELS = {
+    tl: 'Definition:',
+    tr: 'Characteristics:',
+    bl: 'Examples:',
+    br: 'Non-examples:',
+  };
+
+  // ===== Elements =====
+  const $ = (s) => document.querySelector(s);
+  const canvas = $('#drawLayer');
+  const ctx = canvas.getContext('2d');
+  const diagram = $('#diagram');
+  const toast = $('#toast');
+  const modal = $('#modal');
+
+  // ===== Canvas sizing =====
+  // 3600px wide ≈ 308 DPI on A4, 218 DPI on A3 — sharp for both.
+  const CANVAS_W = 3600;
+  const CANVAS_H = Math.round(CANVAS_W / Math.SQRT2); // ~2546
+
+  function setupCanvas() {
+    canvas.width = CANVAS_W;
+    canvas.height = CANVAS_H;
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+  }
+
+  function getCanvasPos(e) {
+    const rect = canvas.getBoundingClientRect();
+    const x = ((e.clientX - rect.left) / rect.width) * CANVAS_W;
+    const y = ((e.clientY - rect.top) / rect.height) * CANVAS_H;
+    return { x, y };
+  }
+
+  // ===== History (undo) =====
+  // Snapshots are taken at a downscaled resolution to keep memory + sync time
+  // bounded (full-res toDataURL was ~80ms per stroke at 3600px). The full-res
+  // canvas is restored by upscaling on undo — only an issue across many
+  // consecutive undo/redraw cycles, which is rare in practice.
+  const SNAP_W = 1200;
+  const SNAP_H = Math.round(SNAP_W / Math.SQRT2); // ~849
+  const snapCanvas = document.createElement('canvas');
+  snapCanvas.width = SNAP_W;
+  snapCanvas.height = SNAP_H;
+  const snapCtx = snapCanvas.getContext('2d');
+
+  function pushHistory() {
+    snapCtx.clearRect(0, 0, SNAP_W, SNAP_H);
+    snapCtx.drawImage(canvas, 0, 0, SNAP_W, SNAP_H);
+    try {
+      state.history.push(snapCanvas.toDataURL('image/png'));
+      if (state.history.length > state.maxHistory) state.history.shift();
+    } catch (e) { /* ignore */ }
+  }
+
+  function undo() {
+    if (state.history.length === 0) return;
+    const url = state.history.pop();
+    const img = new Image();
+    img.onload = () => {
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+      ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+    };
+    img.src = url;
+  }
+
+  function clearInk() {
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    state.history = [];
+  }
+
+  // ===== Drawing =====
+  // Pressure-aware width: Apple Pencil reports e.pressure in 0..1.
+  // Touch and mouse report 0.5 by default, which we ignore.
+  function effectiveWidth(e) {
+    const base = state.tool === 'eraser' ? state.size * 4 : state.size;
+    if (e.pointerType === 'pen' && e.pressure > 0 && e.pressure !== 0.5) {
+      return base * (0.5 + e.pressure * 1.5);  // 0.5x .. 2x of base
+    }
+    return base;
+  }
+
+  // Discard whatever stroke is in progress and roll the canvas back to the
+  // pre-stroke snapshot. Used when a pen arrives during a palm-touch stroke.
+  function cancelActiveStroke() {
+    if (state.activePointerId === null) return;
+    try { canvas.releasePointerCapture(state.activePointerId); } catch (_) {}
+    state.isDrawing = false;
+    state.activePointerId = null;
+    state.activePointerType = null;
+    if (state.history.length > 0) {
+      const url = state.history.pop();
+      const img = new Image();
+      img.onload = () => {
+        ctx.clearRect(0, 0, canvas.width, canvas.height);
+        ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+      };
+      img.src = url;
+    }
+  }
+
+  function startDraw(e) {
+    if (state.mode !== 'draw') return;
+
+    // Pen-only mode: ignore everything that isn't a stylus
+    if (state.penOnly && e.pointerType !== 'pen') return;
+
+    if (state.activePointerId !== null) {
+      // A stroke is already in progress. If a pen arrives while a palm/touch
+      // stroke is active, the pen wins (palm rejection). Otherwise ignore.
+      if (e.pointerType === 'pen' && state.activePointerType !== 'pen') {
+        cancelActiveStroke();
+        // fall through to start a fresh stroke with the pen
+      } else {
+        return;
+      }
+    }
+
+    e.preventDefault();
+    state.isDrawing = true;
+    state.activePointerId = e.pointerId;
+    state.activePointerType = e.pointerType;
+    try { canvas.setPointerCapture(e.pointerId); } catch (_) {}
+
+    const { x, y } = getCanvasPos(e);
+    state.lastX = x;
+    state.lastY = y;
+
+    pushHistory();
+
+    // Initial dot for tap-without-drag
+    ctx.beginPath();
+    ctx.globalCompositeOperation = state.tool === 'eraser' ? 'destination-out' : 'source-over';
+    ctx.fillStyle = state.color;
+    ctx.arc(x, y, effectiveWidth(e) / 2, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  function draw(e) {
+    if (!state.isDrawing) return;
+    if (e.pointerId !== state.activePointerId) return;
+    e.preventDefault();
+
+    // Use coalesced events for smooth strokes at high pen sample rates
+    // (Apple Pencil samples at 240Hz; events fire at vsync 60–120Hz).
+    const events = (typeof e.getCoalescedEvents === 'function')
+      ? e.getCoalescedEvents()
+      : [];
+    if (events.length === 0) events.push(e);
+
+    ctx.globalCompositeOperation = state.tool === 'eraser' ? 'destination-out' : 'source-over';
+    ctx.strokeStyle = state.color;
+
+    for (const evt of events) {
+      const { x, y } = getCanvasPos(evt);
+      ctx.lineWidth = effectiveWidth(evt);
+      ctx.beginPath();
+      ctx.moveTo(state.lastX, state.lastY);
+      ctx.lineTo(x, y);
+      ctx.stroke();
+      state.lastX = x;
+      state.lastY = y;
+    }
+  }
+
+  function endDraw(e) {
+    if (!state.isDrawing) return;
+    if (e && e.pointerId !== state.activePointerId) return;
+    state.isDrawing = false;
+    state.activePointerId = null;
+    state.activePointerType = null;
+    ctx.globalCompositeOperation = 'source-over';
+    try { if (e) canvas.releasePointerCapture(e.pointerId); } catch (_) {}
+  }
+
+  canvas.addEventListener('pointerdown', startDraw);
+  canvas.addEventListener('pointermove', draw);
+  canvas.addEventListener('pointerup', endDraw);
+  canvas.addEventListener('pointercancel', endDraw);
+  canvas.addEventListener('lostpointercapture', endDraw);
+
+  // ===== Mode / tool toggles =====
+  function setMode(mode) {
+    state.mode = mode;
+    document.body.classList.toggle('draw-mode', mode === 'draw');
+    $('#modeSeg').querySelectorAll('button').forEach(b => {
+      b.classList.toggle('active', b.dataset.mode === mode);
+    });
+  }
+
+  function setTool(tool) {
+    state.tool = tool;
+    document.body.classList.toggle('eraser', tool === 'eraser');
+    $('#toolSeg').querySelectorAll('button').forEach(b => {
+      b.classList.toggle('active', b.dataset.tool === tool);
+    });
+  }
+
+  $('#modeSeg').addEventListener('click', (e) => {
+    if (e.target.dataset.mode) setMode(e.target.dataset.mode);
+  });
+  $('#toolSeg').addEventListener('click', (e) => {
+    if (e.target.dataset.tool) setTool(e.target.dataset.tool);
+  });
+
+  $('#colorGroup').addEventListener('click', (e) => {
+    const btn = e.target.closest('.color-btn');
+    if (!btn) return;
+    state.color = btn.dataset.color;
+    $('#colorGroup').querySelectorAll('.color-btn').forEach(b => b.classList.toggle('active', b === btn));
+    if (state.tool === 'eraser') setTool('pen');
+  });
+
+  $('#sizeGroup').addEventListener('click', (e) => {
+    const btn = e.target.closest('.size-btn');
+    if (!btn) return;
+    state.size = parseFloat(btn.dataset.size);
+    $('#sizeGroup').querySelectorAll('.size-btn').forEach(b => b.classList.toggle('active', b === btn));
+  });
+
+  $('#undoBtn').addEventListener('click', undo);
+
+  $('#penOnlyBtn').addEventListener('click', () => {
+    state.penOnly = !state.penOnly;
+    $('#penOnlyBtn').classList.toggle('toggle-on', state.penOnly);
+    showToast(state.penOnly ? 'Pen only — finger touches ignored' : 'All input accepted');
+  });
+
+  $('#guidesBtn').addEventListener('click', () => {
+    const on = document.body.classList.toggle('show-guides');
+    $('#guidesBtn').classList.toggle('toggle-on', on);
+  });
+
+  // ===== Keyboard shortcuts =====
+  document.addEventListener('keydown', (e) => {
+    if (e.target.isContentEditable) return;
+    const meta = e.metaKey || e.ctrlKey;
+    if (meta && e.key === 'z') { e.preventDefault(); undo(); }
+    if (e.key === 'd' || e.key === 'D') { setMode('draw'); }
+    if (e.key === 't' || e.key === 'T') { setMode('type'); }
+    if (e.key === 'e' || e.key === 'E') { if (state.mode === 'draw') setTool('eraser'); }
+    if (e.key === 'p' || e.key === 'P') { if (state.mode === 'draw') setTool('pen'); }
+  });
+
+  // ===== Toast =====
+  let toastTimer;
+  function showToast(msg) {
+    toast.textContent = msg;
+    toast.classList.add('show');
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => toast.classList.remove('show'), 2200);
+  }
+
+  // ===== Generic modal — replaces native confirm() so it doesn't break flow
+  // with an iOS system dialog =====
+  let modalResolver = null;
+  function showModal({ title, body, confirmLabel, danger }) {
+    return new Promise(resolve => {
+      $('#modalTitle').textContent = title;
+      $('#modalBody').textContent = body;
+      const confirmBtn = $('#modalConfirm');
+      confirmBtn.textContent = confirmLabel;
+      confirmBtn.classList.toggle('danger', !!danger);
+      modal.classList.add('show');
+      modalResolver = resolve;
+    });
+  }
+  function closeModal(result) {
+    modal.classList.remove('show');
+    if (modalResolver) { modalResolver(result); modalResolver = null; }
+  }
+  $('#modalCancel').addEventListener('click', () => closeModal(false));
+  $('#modalConfirm').addEventListener('click', () => closeModal(true));
+  modal.addEventListener('click', (e) => {
+    if (e.target === modal) closeModal(false);
+  });
+
+  // ===== Export helpers =====
+  async function renderDiagramToCanvas(scale = 3) {
+    document.body.classList.add('exporting');
+    if (document.activeElement && document.activeElement.blur) document.activeElement.blur();
+    await new Promise(r => requestAnimationFrame(r));
+    const renderCanvas = await html2canvas(diagram, {
+      scale: scale,
+      backgroundColor: '#ffffff',
+      logging: false,
+      useCORS: true,
+    });
+    document.body.classList.remove('exporting');
+    return renderCanvas;
+  }
+
+  function downloadBlob(blob, filename) {
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }
+
+  $('#copyBtn').addEventListener('click', async () => {
+    try {
+      showToast('Preparing image…');
+      const c = await renderDiagramToCanvas(3);
+      const blob = await new Promise(res => c.toBlob(res, 'image/png'));
+      if (navigator.clipboard && window.ClipboardItem) {
+        await navigator.clipboard.write([new ClipboardItem({ 'image/png': blob })]);
+        showToast('Copied — paste into OneNote with Ctrl+V');
+      } else {
+        downloadBlob(blob, 'frayer-diagram.png');
+        showToast('Clipboard not supported — downloaded PNG instead');
+      }
+    } catch (err) {
+      console.error(err);
+      try {
+        const c = await renderDiagramToCanvas(3);
+        const blob = await new Promise(res => c.toBlob(res, 'image/png'));
+        downloadBlob(blob, 'frayer-diagram.png');
+        showToast('Could not copy — downloaded PNG instead');
+      } catch (e2) {
+        showToast('Export failed');
+      }
+    }
+  });
+
+  const PAPER_DIMS = {
+    A3: { w: 420, h: 297 },
+    A4: { w: 297, h: 210 },
+    A5: { w: 210, h: 148 },
+  };
+
+  $('#pdfBtn').addEventListener('click', async () => {
+    try {
+      showToast('Building PDF…');
+      const paper = $('#paperSize').value;
+      const dims = PAPER_DIMS[paper];
+      const c = await renderDiagramToCanvas(3);
+      const imgData = c.toDataURL('image/png');
+      const { jsPDF } = window.jspdf;
+      const pdf = new jsPDF({ orientation: 'landscape', unit: 'mm', format: paper.toLowerCase() });
+      const margin = 8;
+      const availW = dims.w - margin * 2;
+      const availH = dims.h - margin * 2;
+      const imgRatio = c.width / c.height;
+      const availRatio = availW / availH;
+      let drawW, drawH;
+      if (imgRatio > availRatio) { drawW = availW; drawH = availW / imgRatio; }
+      else { drawH = availH; drawW = availH * imgRatio; }
+      const x = (dims.w - drawW) / 2;
+      const y = (dims.h - drawH) / 2;
+      pdf.addImage(imgData, 'PNG', x, y, drawW, drawH, undefined, 'FAST');
+      pdf.save(`frayer-diagram-${paper}.pdf`);
+      showToast(`Saved as ${paper} PDF`);
+    } catch (err) {
+      console.error(err);
+      showToast('PDF export failed');
+    }
+  });
+
+  // ===== Clear ink + Reset (custom modals, not native confirm()) =====
+  $('#clearInkBtn').addEventListener('click', async () => {
+    const ok = await showModal({
+      title: 'Clear all ink?',
+      body: 'This erases every drawn stroke on the diagram. Typed text stays.',
+      confirmLabel: 'Clear ink',
+      danger: true,
+    });
+    if (ok) clearInk();
+  });
+
+  $('#resetBtn').addEventListener('click', async () => {
+    const ok = await showModal({
+      title: 'Reset diagram?',
+      body: 'This clears all text and ink and restores the default labels.',
+      confirmLabel: 'Reset everything',
+      danger: true,
+    });
+    if (!ok) return;
+    document.querySelectorAll('.quadrant').forEach(q => {
+      q.querySelector('.label').textContent = DEFAULT_LABELS[q.dataset.q];
+      q.querySelector('.content').textContent = '';
+    });
+    document.querySelector('.center > div').textContent = '';
+    clearInk();
+    showToast('Diagram reset');
+  });
+
+  // ===== Init =====
+  setupCanvas();
+
+  // Force plain-text paste (avoid pasted Word/web styles polluting the doc)
+  document.querySelectorAll('[contenteditable="true"]').forEach(el => {
+    el.addEventListener('paste', (e) => {
+      e.preventDefault();
+      const text = (e.clipboardData || window.clipboardData).getData('text/plain');
+      document.execCommand('insertText', false, text);
+    });
+  });
+
+  // When the iOS keyboard opens it covers ~half the screen. Scroll the focused
+  // editable into view after the keyboard animation so the student can see
+  // what they're typing.
+  document.querySelectorAll('[contenteditable="true"]').forEach(el => {
+    el.addEventListener('focus', () => {
+      setTimeout(() => {
+        el.scrollIntoView({ block: 'center', behavior: 'smooth' });
+      }, 300);
+    });
+  });
+
+})();
+</script>
+</body>
+</html>
